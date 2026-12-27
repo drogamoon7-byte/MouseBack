@@ -1,0 +1,78 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/m/back app/src/main/res/xml
+          cat > settings.gradle <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          E
+          cat > build.gradle <<'E'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          E
+          cat > app/build.gradle <<'E'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'm.back'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'm.back'
+              minSdk 21
+              targetSdk 34
+            }
+          }
+          E
+          cat > app/src/main/AndroidManifest.xml <<'E'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-feature android:name="android.software.leanback" android:required="false"/>
+            <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+            <application android:label="MouseBack">
+              <service android:name=".S" android:exported="true"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter>
+                  <action android:name="android.accessibilityservice.AccessibilityService"/>
+                </intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/s"/>
+              </service>
+            </application>
+          </manifest>
+          E
+          cat > app/src/main/res/xml/s.xml <<'E'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+            android:accessibilityFeedbackType="feedbackGeneric"
+            android:accessibilityFlags="flagRequestFilterKeyEvents"
+            android:canRequestFilterKeyEvents="true"/>
+          E
+          cat > app/src/main/java/m/back/S.java <<'E'
+          package m.back;
+          import android.accessibilityservice.AccessibilityService;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityEvent;
+          public class S extends AccessibilityService {
+            protected boolean onKeyEvent(KeyEvent e) {
+              if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
+              InputDevice d = e.getDevice();
+              return e.isFromSource(InputDevice.SOURCE_MOUSE)
+                  || (d != null && d.supportsSource(InputDevice.SOURCE_MOUSE));
+            }
+            public void onAccessibilityEvent(AccessibilityEvent e) {}
+            public void onInterrupt() {}
+          }
+          E
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MouseBack
+          path: app/build/outputs/apk/debug/app-debug.apk
